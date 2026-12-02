@@ -21,6 +21,12 @@ pub struct AppConfig {
     pub system_prompt: String,
     pub flash_attn: bool,
     pub extra_args: String,
+    /// 模型对外显示名称（传给 llama-server --model-name），留空则用文件名
+    #[serde(default)]
+    pub model_name: String,
+    /// 多模态投影模型路径（mmproj，如 CLIP），留空则不使用
+    #[serde(default)]
+    pub mmproj_path: String,
     /// 选择模型时自动按模型体积/硬件调整运行参数
     #[serde(default = "default_auto_adapt")]
     pub auto_adapt: bool,
@@ -44,6 +50,8 @@ impl Default for AppConfig {
             system_prompt: "你是一个有用的 AI 助手，请用中文简洁、准确地回答问题。".into(),
             flash_attn: false,
             extra_args: String::new(),
+            model_name: String::new(),
+            mmproj_path: String::new(),
             auto_adapt: true,
         }
     }

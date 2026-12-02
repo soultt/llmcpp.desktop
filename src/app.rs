@@ -161,6 +161,8 @@ impl LlmCppApp {
             gpu_layers: self.cfg.gpu_layers,
             flash_attn: self.cfg.flash_attn,
             extra_args: self.cfg.extra_args.clone(),
+            model_name: self.cfg.model_name.clone(),
+            mmproj_path: self.cfg.mmproj_path.clone(),
         };
         match ServerProcess::start(&launch) {
             Ok(process) => {
@@ -332,6 +334,10 @@ impl LlmCppApp {
                             let label = format!("{}\n{:.1} GB · {}", m.name, m.size_gb, quant_label(&m));
                             if ui.selectable_label(selected, label).clicked() {
                                 self.cfg.selected_model = m.path.clone();
+                                // 同步更新模型显示名称
+                                if self.cfg.model_name.is_empty() || !self.cfg.selected_model.starts_with(&m.path) {
+                                    self.cfg.model_name = m.name.clone();
+                                }
                                 if self.cfg.auto_adapt {
                                     self.adapt_to_model(&m);
                                 } else {
@@ -652,7 +658,7 @@ impl LlmCppApp {
             if self.cfg.selected_model.is_empty() {
                 hint(ui, "✕ 尚未选择模型，请在左侧「模型文件」中点选", DANGER);
             } else {
-                ui.label(RichText::new(&self.cfg.selected_model).size(12.5).color(TEXT));
+                ui.label(RichText::new(&model_name_from_path(&self.cfg.selected_model)).size(12.5).color(TEXT));
                 if !std::path::Path::new(&self.cfg.selected_model).is_file() {
                     hint(ui, "✕ 模型文件不存在，请重新扫描并选择", DANGER);
                 }
@@ -661,6 +667,51 @@ impl LlmCppApp {
             ui.add_space(10.0);
             ui.checkbox(&mut self.cfg.auto_adapt, "选择模型时自动适配运行参数");
             hint(ui, "按模型文件大小与显存/内存自动设置 GPU 层数、上下文长度和线程数", TEXT_MUTE);
+        });
+        ui.add_space(10.0);
+
+        card(ui, |ui| {
+            card_title(ui, "模型标识", Some("仅影响外部 API 返回的名称"));
+            ui.add_space(8.0);
+            field_label(ui, "模型名称（仅显示用）");
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut self.cfg.model_name).desired_width(380.0)
+                    .hint_text("留空则使用主模型文件名，如 surya-2.5-Q8_0"));
+            });
+            if !self.cfg.model_name.trim().is_empty() {
+                hint(ui, &format!("外部请求 /v1/models 时将显示名称：{}", self.cfg.model_name.trim()), SUCCESS);
+            }
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+            field_label(ui, "多模态投影模型（--mmproj）");
+            let mmproj_trimmed = self.cfg.mmproj_path.trim().to_string();
+            let display = if mmproj_trimmed.is_empty() {
+                "未设置".to_string()
+            } else {
+                std::path::Path::new(&mmproj_trimmed).file_name()
+                    .unwrap_or_default().to_string_lossy().to_string()
+            };
+            ui.horizontal(|ui| {
+                let t = if display == "未设置" {
+                    RichText::new(&display).color(TEXT_MUTE)
+                } else {
+                    RichText::new(&display).color(DANGER)
+                };
+                ui.label(t);
+                if ui.button("浏览…").clicked() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("GGUF 模型", &["gguf"])
+                        .pick_file()
+                    {
+                        self.cfg.mmproj_path = p.to_string_lossy().into_owned();
+                    }
+                }
+            });
+            if !mmproj_trimmed.is_empty() && !std::path::Path::new(&mmproj_trimmed).exists() {
+                hint(ui, "✕ mmproj 文件不存在，请重新选择", DANGER);
+            }
+            hint(ui, "用于加载 CLIP 等视觉编码器，须配合主 LLM 模型使用", TEXT_MUTE);
         });
         ui.add_space(10.0);
 
@@ -754,6 +805,15 @@ impl LlmCppApp {
                 .monospace().size(12.0).color(TEXT_SUB));
         });
     }
+}
+
+/// 从完整路径中提取文件名（不含目录）
+fn model_name_from_path(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn shorten(text: &str, max: usize) -> String {

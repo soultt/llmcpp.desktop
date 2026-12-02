@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerStatus {
@@ -37,6 +39,10 @@ pub struct LaunchConfig {
     pub gpu_layers: i32,
     pub flash_attn: bool,
     pub extra_args: String,
+    /// 传给 llama-server 的 --model-name，留空由服务器自动生成
+    pub model_name: String,
+    /// 多模态投影模型路径（--mmproj），留空则不使用
+    pub mmproj_path: String,
 }
 
 pub struct ServerProcess {
@@ -66,6 +72,11 @@ impl ServerProcess {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // --mmproj 多模态投影模型（CLIP），可选
+        if !cfg.mmproj_path.is_empty() && std::path::Path::new(&cfg.mmproj_path).exists() {
+            cmd.arg("--mmproj").arg(&cfg.mmproj_path);
+        }
+        // --model-name 较新版本的 llama-server 才支持，先不传，由 GUI 内部清理显示名
         if cfg.flash_attn {
             cmd.arg("--flash-attn").arg("on");
         }
@@ -75,13 +86,16 @@ impl ServerProcess {
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let mut child = cmd.spawn().map_err(|e| format!("无法启动 llama-server：{}", e))?;
         let logs: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::with_capacity(400)));
         {
             let mut g = logs.lock().unwrap();
-            g.push_back(format!("[sys] 启动：{} -m {}", cfg.exe_path, cfg.model_path));
-            g.push_back(format!("[sys] 端口 {}:{}，上下文 {}，线程 {}，GPU 层数 {}", cfg.host, cfg.port, cfg.ctx, cfg.threads, cfg.gpu_layers));
+            let model_short = std::path::Path::new(&cfg.model_path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            g.push_back(format!("[sys] 启动：{} -m {}", cfg.exe_path, model_short));
+            g.push_back(format!("[sys] 监听 {}:{}，上下文 {}，线程 {}，GPU 层数 {}", cfg.host, cfg.port, cfg.ctx, cfg.threads, cfg.gpu_layers));
+            
         }
+
+        let mut child = cmd.spawn().map_err(|e| format!("无法启动 llama-server：{}", e))?;
 
         {
             let logs = logs.clone();
@@ -236,3 +250,4 @@ pub fn chat_once(
         Ok(content)
     }
 }
+
