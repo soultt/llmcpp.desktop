@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-#[cfg(windows)]
-use std::os::windows::io::AsRawHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServerStatus {
@@ -77,6 +75,10 @@ impl ServerProcess {
             cmd.arg("--mmproj").arg(&cfg.mmproj_path);
         }
         // --model-name 较新版本的 llama-server 才支持，先不传，由 GUI 内部清理显示名
+        // --alias / -a: 设置模型别名供 API 使用（逗号分隔）
+        if !cfg.model_name.is_empty() {
+            cmd.arg("-a").arg(&cfg.model_name);
+        }
         if cfg.flash_attn {
             cmd.arg("--flash-attn").arg("on");
         }

@@ -1,8 +1,5 @@
-use std::env;
-use std::path::PathBuf;
-
+// Tell cargo to re-run if icon changes
 fn main() {
-    // Tell cargo to re-run if icon changes
     println!("cargo:rerun-if-changed=assets/icon.ico");
 
     // Embed icon as Windows resource
